@@ -1,12 +1,13 @@
 (function () {
   const Dates = window.GratitudeDates;
-  const STORAGE_PREFIX = "gratitude.v1.";
+  const Storage = window.GratitudeStorage;
   const SAVE_DELAY = 220;
 
   const els = {
     todayDate: document.getElementById("today-date"),
     todayForm: document.getElementById("today-form"),
     todayFields: [1, 2, 3].map((n) => document.getElementById("today-" + n)),
+    todayClears: [1, 2, 3].map((n) => document.getElementById("today-clear-" + n)),
     todaySaved: document.getElementById("today-saved"),
     viewToday: document.getElementById("view-today"),
     viewCalendar: document.getElementById("view-calendar"),
@@ -25,6 +26,14 @@
     pickerPrevYear: document.getElementById("picker-prev-year"),
     pickerNextYear: document.getElementById("picker-next-year"),
     pickerClose: document.getElementById("picker-close"),
+    backupExport: document.getElementById("backup-export"),
+    backupImport: document.getElementById("backup-import"),
+    backupFile: document.getElementById("backup-file"),
+    backupStatus: document.getElementById("backup-status"),
+    restoreSheet: document.getElementById("restore-sheet"),
+    restoreCopy: document.getElementById("restore-copy"),
+    restoreConfirm: document.getElementById("restore-confirm"),
+    restoreCancel: document.getElementById("restore-cancel"),
   };
 
   const state = {
@@ -33,47 +42,19 @@
     calYear: new Date().getFullYear(),
     calMonth: new Date().getMonth(),
     selectedKey: Dates.localDateKey(),
-    editingDay: false,
     pickerYear: new Date().getFullYear(),
-    saveTimers: {},
+    saveTimer: null,
     savedTimers: {},
+    pendingBackup: null,
+    midnightTimer: null,
   };
 
-  function emptyItems() {
-    return ["", "", ""];
+  function liveTodayKey() {
+    return Dates.localDateKey();
   }
 
-  function loadItems(dateKey) {
-    try {
-      const raw = localStorage.getItem(STORAGE_PREFIX + dateKey);
-      if (!raw) return emptyItems();
-      const parsed = JSON.parse(raw);
-      const items = Array.isArray(parsed) ? parsed : parsed && parsed.items;
-      return [0, 1, 2].map((i) => (typeof items?.[i] === "string" ? items[i] : ""));
-    } catch (err) {
-      return emptyItems();
-    }
-  }
-
-  function hasEntry(dateKey) {
-    return loadItems(dateKey).some((item) => item.trim());
-  }
-
-  function saveItems(dateKey, items) {
-    const cleaned = [0, 1, 2].map((i) => String(items[i] ?? ""));
-    try {
-      if (cleaned.some((item) => item.trim())) {
-        localStorage.setItem(
-          STORAGE_PREFIX + dateKey,
-          JSON.stringify({ items: cleaned, updatedAt: Date.now() })
-        );
-      } else {
-        localStorage.removeItem(STORAGE_PREFIX + dateKey);
-      }
-      return true;
-    } catch (err) {
-      return false;
-    }
+  function isLiveToday(dateKey) {
+    return dateKey === liveTodayKey();
   }
 
   function formatLongDate(date) {
@@ -119,43 +100,87 @@
     }, 1400);
   }
 
+  function setBackupStatus(message) {
+    els.backupStatus.textContent = message || "";
+  }
+
+  function syncClearButtons() {
+    els.todayFields.forEach((field, index) => {
+      const clear = els.todayClears[index];
+      const filled = Boolean(field.value.trim());
+      clear.hidden = !filled;
+      field.closest(".entry").classList.toggle("has-clear", filled);
+    });
+  }
+
   function fillToday() {
-    state.todayKey = Dates.localDateKey();
     const today = Dates.parseLocalDateKey(state.todayKey) || new Date();
     els.todayDate.textContent = formatLongDate(today);
-    const items = loadItems(state.todayKey);
+    const items = Storage.getItems(state.todayKey);
     els.todayFields.forEach((field, index) => {
       if (document.activeElement !== field) {
         field.value = items[index];
       }
       autosize(field);
     });
+    syncClearButtons();
   }
 
   function readFields(fields) {
     return fields.map((field) => field.value);
   }
 
-  function scheduleSave(dateKey, fields, savedNode) {
-    clearTimeout(state.saveTimers[dateKey]);
-    state.saveTimers[dateKey] = setTimeout(() => {
-      persist(dateKey, fields, savedNode);
+  function persistToday(savedNode) {
+    clearTimeout(state.saveTimer);
+    const dateKey = state.todayKey;
+    if (!isLiveToday(dateKey)) {
+      return syncLiveDate().then(() => false);
+    }
+    return Storage.saveDay(dateKey, readFields(els.todayFields)).then((ok) => {
+      if (ok && savedNode) showSaved(savedNode);
+      if (state.tab === "calendar") renderCalendarGrid();
+      return ok;
+    });
+  }
+
+  function scheduleSave() {
+    clearTimeout(state.saveTimer);
+    state.saveTimer = setTimeout(() => {
+      persistToday(els.todaySaved);
     }, SAVE_DELAY);
   }
 
-  function persist(dateKey, fields, savedNode) {
-    clearTimeout(state.saveTimers[dateKey]);
-    const ok = saveItems(dateKey, readFields(fields));
-    if (ok && savedNode) showSaved(savedNode);
-    if (state.tab === "calendar") renderCalendarGrid();
+  function flushSaves() {
+    return persistToday(null);
   }
 
-  function flushSaves() {
-    persist(state.todayKey, els.todayFields, null);
-    if (state.editingDay) {
-      const fields = Array.from(els.dayCard.querySelectorAll("textarea"));
-      if (fields.length === 3) persist(state.selectedKey, fields, null);
-    }
+  function syncLiveDate() {
+    const nextToday = liveTodayKey();
+    if (nextToday === state.todayKey) return Promise.resolve(false);
+    const previousKey = state.todayKey;
+    const pending = readFields(els.todayFields);
+    clearTimeout(state.saveTimer);
+    return Storage.saveDay(previousKey, pending).then(() => {
+      state.todayKey = nextToday;
+      if (state.selectedKey === previousKey) state.selectedKey = nextToday;
+      fillToday();
+      if (state.tab === "calendar") renderCalendar();
+      scheduleMidnightCheck();
+      return true;
+    });
+  }
+
+  function msUntilNextMidnight() {
+    const now = new Date();
+    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+    return Math.max(1000, next.getTime() - now.getTime());
+  }
+
+  function scheduleMidnightCheck() {
+    clearTimeout(state.midnightTimer);
+    state.midnightTimer = setTimeout(() => {
+      syncLiveDate().then(() => scheduleMidnightCheck());
+    }, msUntilNextMidnight());
   }
 
   function setTab(tab) {
@@ -170,11 +195,10 @@
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
-    if (isToday) fillToday();
-    else {
-      state.editingDay = false;
-      renderCalendar();
-    }
+    syncLiveDate().then(() => {
+      if (isToday) fillToday();
+      else renderCalendar();
+    });
   }
 
   function renderWeekdays() {
@@ -188,7 +212,7 @@
   }
 
   function renderCalendarGrid() {
-    const todayKey = Dates.localDateKey();
+    const todayKey = liveTodayKey();
     els.calHeading.textContent = formatMonthYear(state.calYear, state.calMonth);
     els.calGrid.replaceChildren();
 
@@ -228,7 +252,7 @@
       button.setAttribute("role", "gridcell");
       button.setAttribute(
         "aria-label",
-        formatLongDate(new Date(year, month, day)) + (hasEntry(key) ? ", has entries" : "")
+        formatLongDate(new Date(year, month, day)) + (Storage.hasEntry(key) ? ", has entries" : "")
       );
       if (outside) button.classList.add("is-outside");
       if (key === todayKey) button.classList.add("is-today");
@@ -236,7 +260,7 @@
         button.classList.add("is-selected");
         button.setAttribute("aria-current", "date");
       }
-      if (hasEntry(key)) button.classList.add("has-entry");
+      if (Storage.hasEntry(key)) button.classList.add("has-entry");
       button.addEventListener("click", () => selectDay(key));
       els.calGrid.appendChild(button);
     }
@@ -249,22 +273,15 @@
     state.selectedKey = key;
     state.calYear = date.getFullYear();
     state.calMonth = date.getMonth();
-    state.editingDay = false;
     renderCalendar();
-  }
-
-  function startEditingSelectedDay() {
-    state.editingDay = true;
-    renderDayCard();
-    const first = els.dayCard.querySelector("textarea");
-    if (first) first.focus();
   }
 
   function renderDayCard() {
     const date = Dates.parseLocalDateKey(state.selectedKey);
     if (!date) return;
-    const items = loadItems(state.selectedKey);
+    const items = Storage.getItems(state.selectedKey);
     const filled = items.some((item) => item.trim());
+    const viewingToday = isLiveToday(state.selectedKey);
 
     els.dayCard.replaceChildren();
 
@@ -272,65 +289,12 @@
     heading.textContent = formatLongDate(date);
     els.dayCard.appendChild(heading);
 
-    if (state.editingDay) {
-      const form = document.createElement("form");
-      form.className = "entries";
-      form.autocomplete = "off";
-      const fields = [];
-      for (let i = 0; i < 3; i += 1) {
-        const label = document.createElement("label");
-        label.className = "entry";
-        const num = document.createElement("span");
-        num.className = "num";
-        num.setAttribute("aria-hidden", "true");
-        num.textContent = String(i + 1);
-        const field = document.createElement("textarea");
-        field.rows = 1;
-        field.maxLength = 400;
-        field.placeholder = "Something small or large";
-        field.value = items[i];
-        field.setAttribute("aria-label", "Gratitude " + (i + 1));
-        label.append(num, field);
-        form.appendChild(label);
-        fields.push(field);
-      }
-      els.dayCard.appendChild(form);
-
-      const saved = document.createElement("p");
-      saved.className = "saved";
-      saved.id = "day-saved";
-      saved.setAttribute("aria-live", "polite");
-      els.dayCard.appendChild(saved);
-
-      fields.forEach((field) => {
-        autosize(field);
-        field.addEventListener("input", () => {
-          autosize(field);
-          scheduleSave(state.selectedKey, fields, saved);
-        });
-        field.addEventListener("blur", () => persist(state.selectedKey, fields, saved));
-      });
-
-      const actions = document.createElement("div");
-      actions.className = "day-actions";
-      const done = document.createElement("button");
-      done.type = "button";
-      done.className = "text-btn";
-      done.textContent = "Done";
-      done.addEventListener("click", () => {
-        persist(state.selectedKey, fields, saved);
-        state.editingDay = false;
-        renderCalendar();
-      });
-      actions.appendChild(done);
-      els.dayCard.appendChild(actions);
-      return;
-    }
-
     if (!filled) {
       const copy = document.createElement("p");
       copy.className = "empty-copy";
-      copy.textContent = "Nothing written for this day yet.";
+      copy.textContent = viewingToday
+        ? "Nothing written for today yet."
+        : "Nothing recorded for this day";
       els.dayCard.appendChild(copy);
     } else {
       const list = document.createElement("ol");
@@ -352,18 +316,25 @@
       els.dayCard.appendChild(list);
     }
 
-    const actions = document.createElement("div");
-    actions.className = "day-actions";
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "text-btn";
-    edit.textContent = filled ? "Edit" : "Add entries";
-    edit.addEventListener("click", startEditingSelectedDay);
-    actions.appendChild(edit);
-    els.dayCard.appendChild(actions);
+    if (viewingToday) {
+      const actions = document.createElement("div");
+      actions.className = "day-actions";
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "text-btn";
+      edit.textContent = "Edit on Today";
+      edit.addEventListener("click", () => setTab("today"));
+      actions.appendChild(edit);
+      els.dayCard.appendChild(actions);
+    }
   }
 
   function renderCalendar() {
+    const today = new Date();
+    if (!Dates.parseLocalDateKey(state.selectedKey)) {
+      state.selectedKey = liveTodayKey();
+    }
+    if (state.calYear == null) state.calYear = today.getFullYear();
     renderCalendarGrid();
     renderDayCard();
   }
@@ -386,17 +357,16 @@
         state.selectedKey = Dates.localDateKey(new Date(state.calYear, state.calMonth, 1));
       }
     }
-    state.editingDay = false;
     renderCalendar();
   }
 
   function jumpToToday() {
     flushSaves();
     const today = new Date();
+    state.todayKey = liveTodayKey();
     state.calYear = today.getFullYear();
     state.calMonth = today.getMonth();
-    state.selectedKey = Dates.localDateKey(today);
-    state.editingDay = false;
+    state.selectedKey = liveTodayKey();
     renderCalendar();
   }
 
@@ -430,7 +400,6 @@
           } else {
             state.selectedKey = Dates.localDateKey(new Date(state.calYear, state.calMonth, 1));
           }
-          state.editingDay = false;
           closePicker();
           renderCalendar();
         });
@@ -439,14 +408,97 @@
     );
   }
 
+  function downloadBackup() {
+    const payload = Storage.exportPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "gratitude-backup-" + liveTodayKey() + ".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setBackupStatus("Backup saved");
+  }
+
+  function closeRestoreSheet() {
+    els.restoreSheet.hidden = true;
+    state.pendingBackup = null;
+    els.backupFile.value = "";
+  }
+
+  function openRestoreSheet(parsed) {
+    state.pendingBackup = parsed;
+    const count = parsed.validDays;
+    els.restoreCopy.textContent =
+      count === 1
+        ? "Merge 1 day from this backup? Newer entries already on this phone stay as they are."
+        : "Merge " + count + " days from this backup? Newer entries already on this phone stay as they are.";
+    els.restoreSheet.hidden = false;
+  }
+
+  function confirmRestore() {
+    const pending = state.pendingBackup;
+    if (!pending) {
+      closeRestoreSheet();
+      return;
+    }
+    Storage.mergeBackup(pending.entries).then((result) => {
+      closeRestoreSheet();
+      if (!result.ok) {
+        setBackupStatus("Could not restore");
+        return;
+      }
+      fillToday();
+      if (state.tab === "calendar") renderCalendar();
+      if (result.added || result.updated) {
+        setBackupStatus("Backup merged");
+      } else {
+        setBackupStatus("Already up to date");
+      }
+    });
+  }
+
+  function onBackupFile(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = Storage.parseBackup(String(reader.result || ""));
+      if (!parsed.ok) {
+        setBackupStatus(parsed.error || "Could not read that backup");
+        els.backupFile.value = "";
+        return;
+      }
+      openRestoreSheet(parsed);
+    };
+    reader.onerror = () => {
+      setBackupStatus("Could not read that backup");
+      els.backupFile.value = "";
+    };
+    reader.readAsText(file);
+  }
+
   function bindToday() {
     els.todayFields.forEach((field, index) => {
       field.addEventListener("input", () => {
-        autosize(field);
-        scheduleSave(state.todayKey, els.todayFields, els.todaySaved);
+        syncLiveDate().then((changed) => {
+          if (changed) return;
+          autosize(field);
+          syncClearButtons();
+          scheduleSave();
+        });
       });
       field.addEventListener("blur", () => {
-        persist(state.todayKey, els.todayFields, els.todaySaved);
+        persistToday(els.todaySaved);
+      });
+      els.todayClears[index].addEventListener("click", () => {
+        field.value = "";
+        autosize(field);
+        syncClearButtons();
+        persistToday(els.todaySaved);
+        field.focus();
       });
     });
     els.todayForm.addEventListener("submit", (event) => event.preventDefault());
@@ -474,32 +526,56 @@
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !els.picker.hidden) closePicker();
+      if (event.key === "Escape" && !els.restoreSheet.hidden) closeRestoreSheet();
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushSaves();
-      else if (state.tab === "today") fillToday();
+      else {
+        syncLiveDate().then(() => {
+          if (state.tab === "today") fillToday();
+          else renderCalendar();
+        });
+      }
     });
     window.addEventListener("pagehide", flushSaves);
     window.addEventListener("focus", () => {
-      const nextToday = Dates.localDateKey();
-      if (nextToday !== state.todayKey) {
-        flushSaves();
-        fillToday();
-        if (state.tab === "calendar") jumpToToday();
-      }
+      syncLiveDate().then((changed) => {
+        if (!changed && state.tab === "today") fillToday();
+      });
+    });
+    els.backupExport.addEventListener("click", downloadBackup);
+    els.backupImport.addEventListener("click", () => els.backupFile.click());
+    els.backupFile.addEventListener("change", onBackupFile);
+    els.restoreConfirm.addEventListener("click", confirmRestore);
+    els.restoreCancel.addEventListener("click", closeRestoreSheet);
+    els.restoreSheet.addEventListener("click", (event) => {
+      if (event.target === els.restoreSheet) closeRestoreSheet();
     });
   }
 
   function registerWorker() {
     if (!("serviceWorker" in navigator)) return;
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js").catch(() => {});
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
     });
   }
 
-  renderWeekdays();
-  bindToday();
-  bindChrome();
-  fillToday();
-  registerWorker();
+  function boot() {
+    Storage.requestPersistence();
+    return Storage.ready().then(() => {
+      state.todayKey = liveTodayKey();
+      state.selectedKey = state.todayKey;
+      renderWeekdays();
+      bindToday();
+      bindChrome();
+      fillToday();
+      scheduleMidnightCheck();
+      setInterval(() => {
+        syncLiveDate();
+      }, 30000);
+      registerWorker();
+    });
+  }
+
+  boot();
 })();

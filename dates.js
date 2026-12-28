@@ -32,9 +32,8 @@
 
   const api = { pad2, localDateKey, parseLocalDateKey, addMonths };
 
+  root.GratitudeDates = api;
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
-  } else {
-    root.GratitudeDates = api;
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);

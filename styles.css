@@ -98,7 +98,7 @@ button {
   flex: 1;
   width: min(100%, 28rem);
   margin: 0 auto;
-  padding: 28px 22px 28px;
+  padding: 28px 22px calc(108px + env(safe-area-inset-bottom));
 }
 
 .view[hidden] {
@@ -136,6 +136,32 @@ button {
   border: 1px solid var(--line);
   border-radius: 18px;
   padding: 14px 14px 14px 12px;
+}
+
+.entry.has-clear {
+  grid-template-columns: 2rem 1fr 28px;
+}
+
+.clear-btn {
+  width: 28px;
+  height: 28px;
+  margin-top: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.clear-btn:hover,
+.clear-btn:focus-visible {
+  color: var(--accent);
+}
+
+.clear-btn[hidden] {
+  display: none;
 }
 
 .num {
@@ -234,6 +260,8 @@ textarea::placeholder {
 .icon-btn:focus-visible,
 .cal-title:focus-visible,
 .text-btn:focus-visible,
+.quiet-btn:focus-visible,
+.clear-btn:focus-visible,
 .tab:focus-visible,
 .day:focus-visible,
 .month-chip:focus-visible {
@@ -367,6 +395,55 @@ textarea::placeholder {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;
+}
+
+.backup-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 22px 0 4px;
+}
+
+.quiet-btn {
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 0.78rem;
+  font-weight: 550;
+  letter-spacing: 0.04em;
+  padding: 8px 6px;
+  cursor: pointer;
+}
+
+.backup-status {
+  flex-basis: 100%;
+  margin: 0;
+  min-height: 1.1em;
+  text-align: center;
+  font-size: 0.74rem;
+  color: var(--faint);
+}
+
+.restore-title {
+  margin: 4px 8px 8px;
+  text-align: center;
+  font-family: var(--serif);
+  font-size: 1.25rem;
+}
+
+.restore-copy {
+  margin: 0 10px 12px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.restore-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
 }
 
 .tabbar {
