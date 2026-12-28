@@ -98,7 +98,7 @@ button {
   flex: 1;
   width: min(100%, 28rem);
   margin: 0 auto;
-  padding: 28px 22px 28px;
+  padding: 28px 22px calc(108px + env(safe-area-inset-bottom));
 }
 
 .view[hidden] {

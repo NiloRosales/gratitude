@@ -267,7 +267,7 @@
     );
   }
 
-  function writeLocalStorageMap(map) {
+  function writeLocalStorageMap(map, removedKeys) {
     try {
       if (typeof localStorage === "undefined") return false;
       const nextKeys = Object.keys(map).filter((key) => isDateKey(key) && hasContent(map[key].items));
@@ -278,18 +278,8 @@
         });
         localStorage.setItem(PREFIX + dateKey, payload);
       });
-      const existing = [];
-      for (let i = 0; i < localStorage.length; i += 1) {
-        const key = localStorage.key(i);
-        if (key) existing.push(key);
-      }
-      existing.forEach((key) => {
-        if (!key.startsWith(PREFIX) || key === SNAPSHOT_KEY) return;
-        const dateKey = key.slice(PREFIX.length);
-        if (!isDateKey(dateKey)) return;
-        if (!map[dateKey] || !hasContent(map[dateKey].items)) {
-          localStorage.removeItem(key);
-        }
+      (removedKeys || []).forEach((dateKey) => {
+        if (isDateKey(dateKey)) localStorage.removeItem(PREFIX + dateKey);
       });
       return true;
     } catch (err) {
@@ -297,12 +287,17 @@
     }
   }
 
-  function writeSnapshot(map) {
+  function writeSnapshot(map, removedKeys) {
     try {
       if (typeof localStorage === "undefined") return false;
+      const existing = readSnapshotMap();
+      const merged = mergeMaps(existing.ok ? existing.map : {}, map);
+      (removedKeys || []).forEach((dateKey) => {
+        delete merged[dateKey];
+      });
       const payload = JSON.stringify({
         savedAt: Date.now(),
-        entries: cloneMap(map),
+        entries: cloneMap(merged),
       });
       if (!payload || payload === "{}") return false;
       localStorage.setItem(SNAPSHOT_KEY, payload);
@@ -312,7 +307,7 @@
     }
   }
 
-  function writeIndexedDbMap(map) {
+  function writeIndexedDbMap(map, removedKeys) {
     return openDb().then(
       (db) =>
         new Promise((resolve) => {
@@ -323,23 +318,17 @@
           try {
             const tx = db.transaction(STORE, "readwrite");
             const store = tx.objectStore(STORE);
-            const getAll = store.getAllKeys();
-            getAll.onsuccess = () => {
-              const existing = Array.isArray(getAll.result) ? getAll.result : [];
-              Object.keys(map).forEach((dateKey) => {
-                if (!isDateKey(dateKey) || !hasContent(map[dateKey].items)) return;
-                store.put({
-                  dateKey,
-                  items: cloneItems(map[dateKey].items),
-                  updatedAt: map[dateKey].updatedAt || Date.now(),
-                });
+            Object.keys(map).forEach((dateKey) => {
+              if (!isDateKey(dateKey) || !hasContent(map[dateKey].items)) return;
+              store.put({
+                dateKey,
+                items: cloneItems(map[dateKey].items),
+                updatedAt: map[dateKey].updatedAt || Date.now(),
               });
-              existing.forEach((dateKey) => {
-                if (!map[dateKey] || !hasContent(map[dateKey].items)) {
-                  store.delete(dateKey);
-                }
-              });
-            };
+            });
+            (removedKeys || []).forEach((dateKey) => {
+              if (isDateKey(dateKey)) store.delete(dateKey);
+            });
             tx.oncomplete = () => resolve(true);
             tx.onerror = () => resolve(false);
             tx.onabort = () => resolve(false);
@@ -350,10 +339,24 @@
     );
   }
 
-  function persistMirrors(map) {
-    const localOk = writeLocalStorageMap(map);
-    if (localOk || contentCount(map) > 0) writeSnapshot(map);
-    return writeIndexedDbMap(map).then((idbOk) => localOk || idbOk);
+  function persistMirrors(map, removedKeys) {
+    const removed = Array.isArray(removedKeys) ? removedKeys.filter(isDateKey) : [];
+    const local = readLocalStorageMap();
+    return readIndexedDbMap().then((idb) => {
+      const merged = mergeMaps(map, local.ok ? local.map : {}, idb.ok ? idb.map : {});
+      removed.forEach((dateKey) => {
+        delete merged[dateKey];
+      });
+      if (memory.ready) {
+        memory.entries = mergeMaps(memory.entries, merged);
+        removed.forEach((dateKey) => {
+          delete memory.entries[dateKey];
+        });
+      }
+      const localOk = writeLocalStorageMap(merged, removed);
+      writeSnapshot(merged, removed);
+      return writeIndexedDbMap(merged, removed).then((idbOk) => localOk || idbOk);
+    });
   }
 
   function ready() {
@@ -420,12 +423,14 @@
     if (!isDateKey(dateKey)) return Promise.resolve(false);
     const cleaned = cloneItems(items).map((item) => item.slice(0, 400));
     const previous = cloneMap(memory.entries);
+    const removed = [];
     if (hasContent(cleaned)) {
       memory.entries[dateKey] = { items: cleaned, updatedAt: Date.now() };
     } else {
       delete memory.entries[dateKey];
+      removed.push(dateKey);
     }
-    return persistMirrors(memory.entries).then((ok) => {
+    return persistMirrors(memory.entries, removed).then((ok) => {
       if (!ok) {
         memory.entries = previous;
         return false;
