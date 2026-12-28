@@ -22,11 +22,11 @@
     <meta name="apple-mobile-web-app-title" content="GRATITUDE" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="format-detection" content="telephone=no" />
-    <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="icon" href="favicon-32.png" sizes="32x32" />
-    <link rel="icon" href="icon-192.png" sizes="192x192" />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="icon" href="./favicon-32.png" sizes="32x32" />
+    <link rel="icon" href="./icon-192.png" sizes="192x192" />
+    <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <div class="app">
@@ -50,6 +50,15 @@
                 enterkeyhint="next"
                 placeholder="Something small or large"
               ></textarea>
+              <button
+                type="button"
+                id="today-clear-1"
+                class="clear-btn"
+                hidden
+                aria-label="Clear gratitude 1"
+              >
+                ×
+              </button>
             </label>
             <label class="entry">
               <span class="num" aria-hidden="true">2</span>
@@ -61,6 +70,15 @@
                 enterkeyhint="next"
                 placeholder="Something small or large"
               ></textarea>
+              <button
+                type="button"
+                id="today-clear-2"
+                class="clear-btn"
+                hidden
+                aria-label="Clear gratitude 2"
+              >
+                ×
+              </button>
             </label>
             <label class="entry">
               <span class="num" aria-hidden="true">3</span>
@@ -72,6 +90,15 @@
                 enterkeyhint="done"
                 placeholder="Something small or large"
               ></textarea>
+              <button
+                type="button"
+                id="today-clear-3"
+                class="clear-btn"
+                hidden
+                aria-label="Clear gratitude 3"
+              >
+                ×
+              </button>
             </label>
           </form>
 
@@ -99,6 +126,18 @@
           <div id="cal-grid" class="cal-grid" role="grid" aria-label="Days of the month"></div>
 
           <article id="day-card" class="day-card" aria-live="polite"></article>
+
+          <div class="backup-row">
+            <button type="button" id="backup-export" class="quiet-btn">Back up</button>
+            <button type="button" id="backup-import" class="quiet-btn">Restore</button>
+            <input
+              id="backup-file"
+              type="file"
+              accept="application/json,.json"
+              hidden
+            />
+            <p id="backup-status" class="backup-status" aria-live="polite"></p>
+          </div>
         </section>
       </main>
 
@@ -136,7 +175,19 @@
       </div>
     </div>
 
-    <script src="dates.js"></script>
-    <script src="app.js"></script>
+    <div id="restore-sheet" class="picker" hidden>
+      <div class="picker-sheet" role="dialog" aria-modal="true" aria-labelledby="restore-title">
+        <p id="restore-title" class="restore-title">Restore backup</p>
+        <p id="restore-copy" class="restore-copy"></p>
+        <div class="restore-actions">
+          <button type="button" id="restore-cancel" class="text-btn">Cancel</button>
+          <button type="button" id="restore-confirm" class="text-btn">Merge</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="./dates.js"></script>
+    <script src="./storage.js"></script>
+    <script src="./app.js"></script>
   </body>
 </html>

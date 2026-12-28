@@ -7,6 +7,7 @@ const required = [
   "styles.css",
   "app.js",
   "dates.js",
+  "storage.js",
   "sw.js",
   "manifest.webmanifest",
   "apple-touch-icon.png",
@@ -34,8 +35,21 @@ for (const needle of [
   "apple-touch-icon.png",
   "manifest.webmanifest",
   "viewport-fit=cover",
+  'property="og:image" content="https://nilorosales.github.io/gratitude/og.jpg"',
+  'href="./styles.css"',
+  'src="./dates.js"',
+  'src="./storage.js"',
+  'src="./app.js"',
+  'href="./manifest.webmanifest"',
 ]) {
   if (!html.includes(needle)) throw new Error("index.html missing: " + needle);
+}
+
+const sw = readFileSync(resolve(root, "sw.js"), "utf8");
+if (!sw.includes('"./storage.js"')) throw new Error("sw.js must cache ./storage.js");
+if (!sw.includes('const CACHE = "gratitude-v3"')) throw new Error("sw.js cache version must be bumped");
+if ([...sw.matchAll(/["'](\/[^"']*)["']/g)].length) {
+  throw new Error("sw.js must keep relative ./ paths");
 }
 
 console.log("build check ok");

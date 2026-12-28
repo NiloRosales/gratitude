@@ -1,10 +1,11 @@
-const CACHE = "gratitude-v2";
+const CACHE = "gratitude-v3";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./dates.js",
+  "./storage.js",
   "./manifest.webmanifest",
   "./apple-touch-icon.png",
   "./icon-192.png",
