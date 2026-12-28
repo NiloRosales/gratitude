@@ -1,0 +1,10 @@
+{
+  "name": "gratitude",
+  "private": true,
+  "description": "A calm nightly gratitude journal that stays on this phone.",
+  "scripts": {
+    "start": "python3 -m http.server 4173 --bind 127.0.0.1",
+    "build": "node scripts/check.mjs",
+    "test": "node scripts/test-dates.mjs"
+  }
+}
